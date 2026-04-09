@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tomb Raider 2D</title>
+<style>
+  body, html {
+    margin: 0;
+    padding: 0;
+    background: #1a0f08;
+    color: #f5d742;
+    font-family: 'Courier New', monospace;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  h1 {
+    margin: 8px 0;
+    font-size: 22px;
+    letter-spacing: 3px;
+    text-shadow: 2px 2px 0 #000;
+  }
+  #game {
+    background: #000;
+    border: 4px solid #6b3410;
+    box-shadow: 0 0 30px rgba(245,215,66,0.3);
+    image-rendering: pixelated;
+  }
+  #info {
+    margin-top: 8px;
+    font-size: 13px;
+    opacity: 0.8;
+  }
+</style>
+</head>
+<body>
+  <h1>TOMB RAIDER 2D</h1>
+  <canvas id="game" width="800" height="450"></canvas>
+  <div id="info">Arrow keys / WASD to move &nbsp;|&nbsp; SPACE to jump &nbsp;|&nbsp; Collect all treasures, avoid spikes and bats</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  // Input
+  const keys = {};
+  window.addEventListener('keydown', e => {
+    keys[e.key.toLowerCase()] = true;
+    if ([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())) e.preventDefault();
+  });
+  window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+  // World
+  const GRAVITY = 0.55;
+  const MOVE_SPEED = 3.2;
+  const JUMP_POWER = 11;
+
+  // Level: list of platforms {x,y,w,h}
+  const platforms = [
+    {x: 0,   y: 420, w: 250, h: 30},
+    {x: 280, y: 380, w: 90,  h: 20},
+    {x: 410, y: 340, w: 90,  h: 20},
+    {x: 540, y: 300, w: 90,  h: 20},
+    {x: 680, y: 260, w: 120, h: 20},
+    {x: 0,   y: 220, w: 140, h: 20},
+    {x: 200, y: 170, w: 100, h: 20},
+    {x: 360, y: 130, w: 80,  h: 20},
+    {x: 520, y: 170, w: 80,  h: 20},
+    {x: 0,   y: 100, w: 80,  h: 20},
+    {x: 100, y: 420, w: 700, h: 30}, // long bottom floor
+  ];
+  // Spikes (deadly): {x,y,w,h}
+  const spikes = [
+    {x: 320, y: 410, w: 60, h: 10},
+    {x: 600, y: 410, w: 50, h: 10},
+  ];
+  // Treasures
+  const treasures = [
+    {x: 310, y: 350, taken: false},
+    {x: 440, y: 310, taken: false},
+    {x: 570, y: 270, taken: false},
+    {x: 720, y: 230, taken: false},
+    {x: 50,  y: 190, taken: false},
+    {x: 240, y: 140, taken: false},
+    {x: 390, y: 100, taken: false},
+    {x: 30,  y: 70,  taken: false},
+  ];
+  // Bats (patrolling enemies)
+  const bats = [
+    {x: 400, y: 60,  vx: 1.6, range: [200, 600], wing: 0},
+    {x: 200, y: 250, vx: -1.2, range: [100, 500], wing: 0},
+  ];
+
+  // Player
+  const player = {
+    x: 30, y: 380, w: 18, h: 28,
+    vx: 0, vy: 0,
+    onGround: false,
+    facing: 1,
+    walkFrame: 0,
+    alive: true,
+  };
+
+  let score = 0;
+  let gameWon = false;
+  let deaths = 0;
+
+  function rectsOverlap(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  function resetPlayer() {
+    player.x = 30; player.y = 380;
+    player.vx = 0; player.vy = 0;
+    player.alive = true;
+  }
+
+  function update() {
+    if (!player.alive) {
+      if (keys['r']) { resetPlayer(); }
+      return;
+    }
+    if (gameWon) return;
+
+    // Horizontal input
+    let move = 0;
+    if (keys['arrowleft'] || keys['a']) move -= 1;
+    if (keys['arrowright'] || keys['d']) move += 1;
+    player.vx = move * MOVE_SPEED;
+    if (move !== 0) { player.facing = move; player.walkFrame += 0.2; }
+
+    // Jump
+    if ((keys[' '] || keys['arrowup'] || keys['w']) && player.onGround) {
+      player.vy = -JUMP_POWER;
+      player.onGround = false;
+    }
+
+    // Gravity
+    player.vy += GRAVITY;
+    if (player.vy > 14) player.vy = 14;
+
+    // Horizontal move + collision
+    player.x += player.vx;
+    for (const p of platforms) {
+      if (rectsOverlap(player, p)) {
+        if (player.vx > 0) player.x = p.x - player.w;
+        else if (player.vx < 0) player.x = p.x + p.w;
+      }
+    }
+    // Vertical move + collision
+    player.y += player.vy;
+    player.onGround = false;
+    for (const p of platforms) {
+      if (rectsOverlap(player, p)) {
+        if (player.vy > 0) {
+          player.y = p.y - player.h;
+          player.vy = 0;
+          player.onGround = true;
+        } else if (player.vy < 0) {
+          player.y = p.y + p.h;
+          player.vy = 0;
+        }
+      }
+    }
+
+    // Bounds
+    if (player.x < 0) player.x = 0;
+    if (player.x + player.w > W) player.x = W - player.w;
+    if (player.y > H) { killPlayer(); }
+
+    // Spike collision
+    for (const s of spikes) {
+      if (rectsOverlap(player, s)) { killPlayer(); }
+    }
+
+    // Treasure collection
+    for (const t of treasures) {
+      if (t.taken) continue;
+      const dx = (player.x + player.w/2) - t.x;
+      const dy = (player.y + player.h/2) - t.y;
+      if (dx*dx + dy*dy < 18*18) {
+        t.taken = true;
+        score += 100;
+      }
+    }
+
+    // Bats update
+    for (const b of bats) {
+      b.x += b.vx;
+      if (b.x < b.range[0] || b.x > b.range[1]) b.vx *= -1;
+      b.wing += 0.3;
+      const br = {x: b.x - 10, y: b.y - 6, w: 20, h: 12};
+      if (rectsOverlap(player, br)) killPlayer();
+    }
+
+    // Win
+    if (treasures.every(t => t.taken)) gameWon = true;
+  }
+
+  function killPlayer() {
+    if (!player.alive) return;
+    player.alive = false;
+    deaths++;
+  }
+
+  // Drawing helpers
+  function drawBackground() {
+    // Dark cave gradient
+    const g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0, '#1a0f08');
+    g.addColorStop(1, '#3a1f0a');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // Cave wall texture (dots)
+    ctx.fillStyle = 'rgba(255,200,100,0.04)';
+    for (let i = 0; i < 80; i++) {
+      const x = (i * 73) % W;
+      const y = (i * 131) % H;
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+
+  function drawPlatforms() {
+    for (const p of platforms) {
+      // Stone block
+      ctx.fillStyle = '#6b4222';
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+      ctx.fillStyle = '#8a5a30';
+      ctx.fillRect(p.x, p.y, p.w, 4);
+      ctx.fillStyle = '#3a2210';
+      ctx.fillRect(p.x, p.y + p.h - 3, p.w, 3);
+      // Brick lines
+      ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+      ctx.lineWidth = 1;
+      for (let bx = p.x + 20; bx < p.x + p.w; bx += 20) {
+        ctx.beginPath();
+        ctx.moveTo(bx, p.y);
+        ctx.lineTo(bx, p.y + p.h);
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawSpikes() {
+    ctx.fillStyle = '#bbb';
+    ctx.strokeStyle = '#555';
+    for (const s of spikes) {
+      const count = Math.floor(s.w / 10);
+      for (let i = 0; i < count; i++) {
+        const x = s.x + i * 10;
+        ctx.beginPath();
+        ctx.moveTo(x, s.y + s.h);
+        ctx.lineTo(x + 5, s.y);
+        ctx.lineTo(x + 10, s.y + s.h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawTreasures() {
+    for (const t of treasures) {
+      if (t.taken) continue;
+      const bob = Math.sin(Date.now()/300 + t.x) * 2;
+      // Glow
+      const grad = ctx.createRadialGradient(t.x, t.y + bob, 2, t.x, t.y + bob, 14);
+      grad.addColorStop(0, 'rgba(255,230,100,0.7)');
+      grad.addColorStop(1, 'rgba(255,230,100,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(t.x - 14, t.y + bob - 14, 28, 28);
+      // Coin/gem
+      ctx.fillStyle = '#f5d742';
+      ctx.beginPath();
+      ctx.arc(t.x, t.y + bob, 6, 0, Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle = '#fff7c0';
+      ctx.beginPath();
+      ctx.arc(t.x - 2, t.y + bob - 2, 2, 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+
+  function drawBats() {
+    for (const b of bats) {
+      const wingY = Math.sin(b.wing) * 4;
+      ctx.fillStyle = '#222';
+      // Body
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 4, 0, Math.PI*2);
+      ctx.fill();
+      // Wings
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo(b.x - 10, b.y - 4 + wingY);
+      ctx.lineTo(b.x - 6, b.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo(b.x + 10, b.y - 4 + wingY);
+      ctx.lineTo(b.x + 6, b.y);
+      ctx.closePath();
+      ctx.fill();
+      // Eyes
+      ctx.fillStyle = '#f00';
+      ctx.fillRect(b.x - 2, b.y - 1, 1, 1);
+      ctx.fillRect(b.x + 1, b.y - 1, 1, 1);
+    }
+  }
+
+  function drawPlayer() {
+    if (!player.alive) return;
+    const px = Math.round(player.x);
+    const py = Math.round(player.y);
+    const f = player.facing;
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(px + 9, py + 28, 8, 2, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // Legs (animated)
+    const legSwing = player.onGround && player.vx !== 0 ? Math.sin(player.walkFrame) * 3 : 0;
+    ctx.fillStyle = '#3a2210';
+    ctx.fillRect(px + 4, py + 20, 4, 8 + legSwing);
+    ctx.fillRect(px + 10, py + 20, 4, 8 - legSwing);
+
+    // Body (teal tank top)
+    ctx.fillStyle = '#1f8a70';
+    ctx.fillRect(px + 3, py + 10, 12, 11);
+
+    // Arms
+    ctx.fillStyle = '#e8b88a';
+    ctx.fillRect(px + 1, py + 11, 3, 8);
+    ctx.fillRect(px + 14, py + 11, 3, 8);
+
+    // Belt with holsters
+    ctx.fillStyle = '#5a3a1a';
+    ctx.fillRect(px + 3, py + 19, 12, 2);
+    ctx.fillStyle = '#222';
+    ctx.fillRect(px + 1, py + 21, 3, 3);
+    ctx.fillRect(px + 14, py + 21, 3, 3);
+
+    // Head
+    ctx.fillStyle = '#e8b88a';
+    ctx.fillRect(px + 5, py + 2, 8, 8);
+
+    // Hair (long braid)
+    ctx.fillStyle = '#5a3210';
+    ctx.fillRect(px + 4, py + 1, 10, 4);
+    if (f > 0) ctx.fillRect(px + 2, py + 4, 3, 9);
+    else ctx.fillRect(px + 13, py + 4, 3, 9);
+
+    // Face (eye)
+    ctx.fillStyle = '#000';
+    if (f > 0) ctx.fillRect(px + 10, py + 5, 1, 2);
+    else ctx.fillRect(px + 7, py + 5, 1, 2);
+  }
+
+  function drawHUD() {
+    ctx.fillStyle = '#f5d742';
+    ctx.font = 'bold 16px Courier New';
+    ctx.fillText('TREASURE: ' + score, 12, 22);
+    const got = treasures.filter(t => t.taken).length;
+    ctx.fillText(got + ' / ' + treasures.length, W - 80, 22);
+    if (deaths > 0) {
+      ctx.fillStyle = '#ff8888';
+      ctx.fillText('DEATHS: ' + deaths, 12, 42);
+    }
+
+    if (!player.alive) {
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#ff4444';
+      ctx.font = 'bold 36px Courier New';
+      ctx.textAlign = 'center';
+      ctx.fillText('YOU DIED', W/2, H/2 - 10);
+      ctx.fillStyle = '#fff';
+      ctx.font = '16px Courier New';
+      ctx.fillText('Press R to respawn', W/2, H/2 + 20);
+      ctx.textAlign = 'left';
+    }
+    if (gameWon) {
+      ctx.fillStyle = 'rgba(0,0,0,0.7)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#f5d742';
+      ctx.font = 'bold 36px Courier New';
+      ctx.textAlign = 'center';
+      ctx.fillText('TOMB RAIDED!', W/2, H/2 - 10);
+      ctx.font = '18px Courier New';
+      ctx.fillText('Score: ' + score + '   Deaths: ' + deaths, W/2, H/2 + 20);
+      ctx.textAlign = 'left';
+    }
+  }
+
+  function loop() {
+    update();
+    drawBackground();
+    drawPlatforms();
+    drawSpikes();
+    drawTreasures();
+    drawBats();
+    drawPlayer();
+    drawHUD();
+    requestAnimationFrame(loop);
+  }
+  loop();
+})();
+</script>
+</body>
+</html>
