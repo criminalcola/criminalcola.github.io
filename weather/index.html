@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Weather by Zip Code</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: linear-gradient(135deg, #2b5876 0%, #4e4376 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            padding: 20px;
+        }
+
+        .card {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 16px;
+            padding: 32px;
+            width: 100%;
+            max-width: 420px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+        }
+
+        h1 {
+            margin: 0 0 20px;
+            font-size: 24px;
+            text-align: center;
+            font-weight: 600;
+        }
+
+        form {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            padding: 12px 14px;
+            font-size: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.15);
+            color: #fff;
+            outline: none;
+        }
+
+        input[type="text"]::placeholder {
+            color: rgba(255, 255, 255, 0.6);
+        }
+
+        input[type="text"]:focus {
+            border-color: rgba(255, 255, 255, 0.6);
+        }
+
+        button {
+            padding: 12px 18px;
+            font-size: 16px;
+            font-weight: 600;
+            border: none;
+            border-radius: 8px;
+            background: #fff;
+            color: #2b5876;
+            cursor: pointer;
+            transition: transform 0.1s ease;
+        }
+
+        button:hover {
+            transform: translateY(-1px);
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .status {
+            text-align: center;
+            margin: 12px 0;
+            min-height: 20px;
+            font-size: 14px;
+            color: rgba(255, 255, 255, 0.85);
+        }
+
+        .status.error {
+            color: #ffb4b4;
+        }
+
+        .result {
+            display: none;
+            text-align: center;
+            margin-top: 10px;
+        }
+
+        .result.visible {
+            display: block;
+        }
+
+        .location {
+            font-size: 18px;
+            font-weight: 500;
+            margin-bottom: 4px;
+        }
+
+        .icon {
+            font-size: 64px;
+            margin: 8px 0;
+        }
+
+        .temp {
+            font-size: 56px;
+            font-weight: 300;
+            line-height: 1;
+        }
+
+        .desc {
+            font-size: 18px;
+            margin: 6px 0 18px;
+            text-transform: capitalize;
+        }
+
+        .details {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 16px;
+            padding-top: 16px;
+            border-top: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .detail {
+            background: rgba(255, 255, 255, 0.08);
+            padding: 10px;
+            border-radius: 8px;
+        }
+
+        .detail-label {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            opacity: 0.75;
+        }
+
+        .detail-value {
+            font-size: 16px;
+            font-weight: 600;
+            margin-top: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>Weather Lookup</h1>
+        <form id="weather-form">
+            <input
+                type="text"
+                id="zip-input"
+                placeholder="Enter US zip code"
+                inputmode="numeric"
+                pattern="[0-9]{5}"
+                maxlength="5"
+                required
+            >
+            <button type="submit" id="submit-btn">Go</button>
+        </form>
+        <div class="status" id="status"></div>
+        <div class="result" id="result">
+            <div class="location" id="location"></div>
+            <div class="icon" id="icon"></div>
+            <div class="temp"><span id="temp"></span>&deg;F</div>
+            <div class="desc" id="desc"></div>
+            <div class="details">
+                <div class="detail">
+                    <div class="detail-label">Feels Like</div>
+                    <div class="detail-value"><span id="feels"></span>&deg;F</div>
+                </div>
+                <div class="detail">
+                    <div class="detail-label">Humidity</div>
+                    <div class="detail-value"><span id="humidity"></span>%</div>
+                </div>
+                <div class="detail">
+                    <div class="detail-label">Wind</div>
+                    <div class="detail-value"><span id="wind"></span> mph</div>
+                </div>
+                <div class="detail">
+                    <div class="detail-label">High / Low</div>
+                    <div class="detail-value"><span id="high"></span>&deg; / <span id="low"></span>&deg;</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Maps WMO weather codes to a description and emoji icon.
+        // Reference: https://open-meteo.com/en/docs
+        const WEATHER_CODES = {
+            0:  { desc: "clear sky",           icon: "\u2600\uFE0F" },
+            1:  { desc: "mainly clear",        icon: "\u{1F324}\uFE0F" },
+            2:  { desc: "partly cloudy",       icon: "\u26C5" },
+            3:  { desc: "overcast",            icon: "\u2601\uFE0F" },
+            45: { desc: "fog",                 icon: "\u{1F32B}\uFE0F" },
+            48: { desc: "depositing rime fog", icon: "\u{1F32B}\uFE0F" },
+            51: { desc: "light drizzle",       icon: "\u{1F327}\uFE0F" },
+            53: { desc: "moderate drizzle",    icon: "\u{1F327}\uFE0F" },
+            55: { desc: "dense drizzle",       icon: "\u{1F327}\uFE0F" },
+            56: { desc: "freezing drizzle",    icon: "\u{1F328}\uFE0F" },
+            57: { desc: "freezing drizzle",    icon: "\u{1F328}\uFE0F" },
+            61: { desc: "light rain",          icon: "\u{1F327}\uFE0F" },
+            63: { desc: "moderate rain",       icon: "\u{1F327}\uFE0F" },
+            65: { desc: "heavy rain",          icon: "\u{1F327}\uFE0F" },
+            66: { desc: "freezing rain",       icon: "\u{1F328}\uFE0F" },
+            67: { desc: "freezing rain",       icon: "\u{1F328}\uFE0F" },
+            71: { desc: "light snow",          icon: "\u{1F328}\uFE0F" },
+            73: { desc: "moderate snow",       icon: "\u{1F328}\uFE0F" },
+            75: { desc: "heavy snow",          icon: "\u{1F328}\uFE0F" },
+            77: { desc: "snow grains",         icon: "\u{1F328}\uFE0F" },
+            80: { desc: "light rain showers",  icon: "\u{1F326}\uFE0F" },
+            81: { desc: "rain showers",        icon: "\u{1F326}\uFE0F" },
+            82: { desc: "violent rain showers",icon: "\u{1F326}\uFE0F" },
+            85: { desc: "snow showers",        icon: "\u{1F328}\uFE0F" },
+            86: { desc: "heavy snow showers",  icon: "\u{1F328}\uFE0F" },
+            95: { desc: "thunderstorm",        icon: "\u26C8\uFE0F" },
+            96: { desc: "thunderstorm w/ hail",icon: "\u26C8\uFE0F" },
+            99: { desc: "thunderstorm w/ hail",icon: "\u26C8\uFE0F" },
+        };
+
+        const form = document.getElementById("weather-form");
+        const zipInput = document.getElementById("zip-input");
+        const submitBtn = document.getElementById("submit-btn");
+        const statusEl = document.getElementById("status");
+        const resultEl = document.getElementById("result");
+
+        function setStatus(msg, isError) {
+            statusEl.textContent = msg || "";
+            statusEl.classList.toggle("error", !!isError);
+        }
+
+        function showResult(show) {
+            resultEl.classList.toggle("visible", show);
+        }
+
+        async function zipToLocation(zip) {
+            // Zippopotam.us - free, no API key, converts US zip to lat/lon + place name
+            const res = await fetch(`https://api.zippopotam.us/us/${zip}`);
+            if (!res.ok) throw new Error("Invalid zip code");
+            const data = await res.json();
+            const place = data.places && data.places[0];
+            if (!place) throw new Error("No location found for that zip");
+            return {
+                city: place["place name"],
+                state: place["state abbreviation"],
+                lat: parseFloat(place.latitude),
+                lon: parseFloat(place.longitude),
+            };
+        }
+
+        async function fetchWeather(lat, lon) {
+            // Open-Meteo - free, no API key required
+            const params = new URLSearchParams({
+                latitude: lat,
+                longitude: lon,
+                current: "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m",
+                daily: "temperature_2m_max,temperature_2m_min",
+                temperature_unit: "fahrenheit",
+                wind_speed_unit: "mph",
+                timezone: "auto",
+            });
+            const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
+            if (!res.ok) throw new Error("Weather service unavailable");
+            return res.json();
+        }
+
+        async function lookup(zip) {
+            submitBtn.disabled = true;
+            showResult(false);
+            setStatus("Looking up location...");
+            try {
+                const loc = await zipToLocation(zip);
+                setStatus("Fetching weather...");
+                const weather = await fetchWeather(loc.lat, loc.lon);
+
+                const c = weather.current;
+                const daily = weather.daily;
+                const codeInfo = WEATHER_CODES[c.weather_code] || { desc: "unknown", icon: "\u2753" };
+
+                document.getElementById("location").textContent = `${loc.city}, ${loc.state} ${zip}`;
+                document.getElementById("icon").textContent = codeInfo.icon;
+                document.getElementById("temp").textContent = Math.round(c.temperature_2m);
+                document.getElementById("desc").textContent = codeInfo.desc;
+                document.getElementById("feels").textContent = Math.round(c.apparent_temperature);
+                document.getElementById("humidity").textContent = Math.round(c.relative_humidity_2m);
+                document.getElementById("wind").textContent = Math.round(c.wind_speed_10m);
+                document.getElementById("high").textContent = Math.round(daily.temperature_2m_max[0]);
+                document.getElementById("low").textContent = Math.round(daily.temperature_2m_min[0]);
+
+                setStatus("");
+                showResult(true);
+            } catch (err) {
+                setStatus(err.message || "Something went wrong", true);
+            } finally {
+                submitBtn.disabled = false;
+            }
+        }
+
+        form.addEventListener("submit", (e) => {
+            e.preventDefault();
+            const zip = zipInput.value.trim();
+            if (!/^\d{5}$/.test(zip)) {
+                setStatus("Please enter a valid 5-digit zip code", true);
+                return;
+            }
+            lookup(zip);
+        });
+    </script>
+</body>
+</html>
